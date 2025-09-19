@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LLM Document Analyzer</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            color: #333;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+            color: white;
+        }
+
+        .header h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .header p {
+            font-size: 1.1rem;
+            opacity: 0.9;
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin-bottom: 30px;
+        }
+
+        .upload-section {
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            backdrop-filter: blur(10px);
+        }
+
+        .upload-zone {
+            border: 3px dashed #667eea;
+            border-radius: 15px;
+            padding: 40px;
+            text-align: center;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            background: linear-gradient(45deg, #f8f9ff, #e8ecff);
+        }
+
+        .upload-zone:hover, .upload-zone.dragover {
+            border-color: #764ba2;
+            background: linear-gradient(45deg, #f0f2ff, #dde3ff);
+            transform: translateY(-2px);
+        }
+
+        .upload-zone.processing {
+            border-color: #ffa726;
+            background: linear-gradient(45deg, #fff8f0, #ffecdd);
+        }
+
+        .upload-icon {
+            font-size: 3rem;
+            color: #667eea;
+            margin-bottom: 15px;
+        }
+
+        .upload-text {
+            font-size: 1.2rem;
+            color: #555;
+            margin-bottom: 10px;
+        }
+
+        .upload-hint {
+            font-size: 0.9rem;
+            color: #888;
+        }
+
+        .file-input {
+            display: none;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+            margin-top: 15px;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: #e0e0e0;
+            border-radius: 4px;
+            margin: 20px 0;
+            overflow: hidden;
+            display: none;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            width: 0%;
+            transition: width 0.3s ease;
+            border-radius: 4px;
+        }
+
+        .results-section {
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+        }
+
+        .results-content {
+            display: none;
+        }
+
+        .document-info {
+            background: linear-gradient(135deg, #e8f4fd, #d6eaff);
+            border-radius: 15px;
+            padding: 20px;
+            margin-bottom: 25px;
+            border-left: 5px solid #667eea;
+        }
+
+        .doc-type {
+            display: inline-block;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            margin-bottom: 10px;
+        }
+
+        .confidence {
+            color: #666;
+            font-size: 0.9rem;
+        }
+
+        .analysis-section {
+            margin-bottom: 25px;
+        }
+
+        .section-title {
+            font-size: 1.3rem;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+        }
+
+        .section-icon {
+            margin-right: 10px;
+            font-size: 1.5rem;
+        }
+
+        .field-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .field-item {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 15px;
+            border-left: 4px solid #ddd;
+            transition: all 0.3s ease;
+        }
+
+        .field-item.present {
+            border-left-color: #4caf50;
+            background: #f1f8e9;
+        }
+
+        .field-item.missing {
+            border-left-color: #f44336;
+            background: #ffebee;
+        }
+
+        .field-name {
+            font-weight: 600;
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .field-status {
+            font-size: 0.8rem;
+            margin-top: 5px;
+            display: flex;
+            align-items: center;
+        }
+
+        .status-icon {
+            margin-right: 5px;
+        }
+
+        .recommendations {
+            background: linear-gradient(135deg, #fff8e1, #ffecb3);
+            border-radius: 15px;
+            padding: 20px;
+            border-left: 5px solid #ffa726;
+        }
+
+        .recommendation-item {
+            background: white;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 10px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .recommendation-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .priority-high {
+            border-left: 4px solid #f44336;
+        }
+
+        .priority-medium {
+            border-left: 4px solid #ffa726;
+        }
+
+        .priority-low {
+            border-left: 4px solid #4caf50;
+        }
+
+        .full-width {
+            grid-column: 1 / -1;
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            margin-top: 20px;
+        }
+
+        .extracted-text {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            max-height: 300px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            line-height: 1.6;
+            color: #555;
+            border: 1px solid #e0e0e0;
+        }
+
+        .loading {
+            text-align: center;
+            color: #666;
+            font-style: italic;
+        }
+
+        .error {
+            color: #f44336;
+            background: #ffebee;
+            padding: 15px;
+            border-radius: 10px;
+            margin: 15px 0;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .processing {
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        @media (max-width: 768px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+            
+            .header h1 {
+                font-size: 2rem;
+            }
+            
+            .field-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🔍 LLM Document Analyzer</h1>
+            <p>Intelligent document analysis with AI-powered field detection</p>
+        </div>
+
+        <div class="main-content">
+            <div class="upload-section">
+                <h2>📄 Upload Document</h2>
+                <div class="upload-zone" id="uploadZone">
+                    <div class="upload-icon">📎</div>
+                    <div class="upload-text">Drop PDF here or click to browse</div>
+                    <div class="upload-hint">Supports contracts, invoices, and reports</div>
+                    <input type="file" id="fileInput" class="file-input" accept=".pdf">
+                </div>
+                <div class="progress-bar" id="progressBar">
+                    <div class="progress-fill" id="progressFill"></div>
+                </div>
+                <button class="btn" id="analyzeBtn" disabled>🔍 Analyze Document</button>
+            </div>
+
+            <div class="results-section">
+                <h2>📊 Analysis Results</h2>
+                <div id="resultsContent" class="results-content">
+                    <div class="document-info" id="documentInfo">
+                        <div class="doc-type" id="documentType">Unknown</div>
+                        <div class="confidence" id="confidence">Confidence: 0%</div>
+                    </div>
+
+                    <div class="analysis-section">
+                        <div class="section-title">
+                            <span class="section-icon">✅</span>
+                            Required Fields Analysis
+                        </div>
+                        <div class="field-grid" id="fieldsGrid"></div>
+                    </div>
+
+                    <div class="analysis-section">
+                        <div class="section-title">
+                            <span class="section-icon">💡</span>
+                            Improvement Recommendations
+                        </div>
+                        <div class="recommendations" id="recommendations"></div>
+                    </div>
+                </div>
+                <div id="loadingMessage" class="loading">
+                    Select and upload a document to begin analysis
+                </div>
+            </div>
+        </div>
+
+        <div class="full-width" id="textSection" style="display: none;">
+            <h2>📝 Extracted Text Content</h2>
+            <div class="extracted-text" id="extractedText"></div>
+        </div>
+    </div>
+
+    <script>
+        // Mock database for storing analysis results
+        class DocumentDatabase {
+            constructor() {
+                this.documents = JSON.parse(localStorage.getItem('documents') || '[]');
+                this.analyses = JSON.parse(localStorage.getItem('analyses') || '[]');
+            }
+
+            saveDocument(document) {
+                document.id = Date.now().toString();
+                this.documents.push(document);
+                localStorage.setItem('documents', JSON.stringify(this.documents));
+                return document.id;
+            }
+
+            saveAnalysis(analysis) {
+                analysis.id = Date.now().toString();
+                this.analyses.push(analysis);
+                localStorage.setItem('analyses', JSON.stringify(this.analyses));
+                return analysis.id;
+            }
+
+            getDocument(id) {
+                return this.documents.find(doc => doc.id === id);
+            }
+
+            getAnalysis(id) {
+                return this.analyses.find(analysis => analysis.id === id);
+            }
+        }
+
+        // Document field requirements
+        const FIELD_REQUIREMENTS = {
+            contract: {
+                required: ['party_1', 'party_2', 'signature', 'date', 'payment_terms'],
+                optional: ['termination_clause', 'governing_law', 'dispute_resolution']
+            },
+            invoice: {
+                required: ['invoice_number', 'amount', 'due_date', 'tax', 'bill_to', 'bill_from'],
+                optional: ['payment_method', 'reference_number', 'description']
+            },
+            report: {
+                required: ['title', 'date', 'author', 'summary'],
+                optional: ['conclusions', 'recommendations', 'appendices']
+            }
+        };
+
+        class DocumentAnalyzer {
+            constructor() {
+                this.db = new DocumentDatabase();
+                this.currentDocument = null;
+                this.initializeElements();
+                this.setupEventListeners();
+            }
+
+            initializeElements() {
+                this.uploadZone = document.getElementById('uploadZone');
+                this.fileInput = document.getElementById('fileInput');
+                this.analyzeBtn = document.getElementById('analyzeBtn');
+                this.progressBar = document.getElementById('progressBar');
+                this.progressFill = document.getElementById('progressFill');
+                this.resultsContent = document.getElementById('resultsContent');
+                this.loadingMessage = document.getElementById('loadingMessage');
+                this.documentType = document.getElementById('documentType');
+                this.confidence = document.getElementById('confidence');
+                this.fieldsGrid = document.getElementById('fieldsGrid');
+                this.recommendations = document.getElementById('recommendations');
+                this.extractedText = document.getElementById('extractedText');
+                this.textSection = document.getElementById('textSection');
+            }
+
+            setupEventListeners() {
+                // Upload zone click
+                this.uploadZone.addEventListener('click', () => {
+                    if (!this.uploadZone.classList.contains('processing')) {
+                        this.fileInput.click();
+                    }
+                });
+
+                // File input change
+                this.fileInput.addEventListener('change', (e) => {
+                    if (e.target.files[0]) {
+                        this.handleFileUpload(e.target.files[0]);
+                    }
+                });
+
+                // Drag and drop
+                this.uploadZone.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    this.uploadZone.classList.add('dragover');
+                });
+
+                this.uploadZone.addEventListener('dragleave', () => {
+                    this.uploadZone.classList.remove('dragover');
+                });
+
+                this.uploadZone.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    this.uploadZone.classList.remove('dragover');
+                    if (e.dataTransfer.files[0]) {
+                        this.handleFileUpload(e.dataTransfer.files[0]);
+                    }
+                });
+
+                // Analyze button
+                this.analyzeBtn.addEventListener('click', () => {
+                    if (this.currentDocument) {
+                        this.analyzeDocument();
+                    }
+                });
+            }
+
+            async handleFileUpload(file) {
+                if (!file.type.includes('pdf')) {
+                    this.showError('Please select a PDF file.');
+                    return;
+                }
+
+                this.uploadZone.classList.add('processing');
+                this.uploadZone.querySelector('.upload-text').textContent = 'Processing PDF...';
+                this.uploadZone.querySelector('.upload-icon').textContent = '⏳';
+                this.progressBar.style.display = 'block';
+                this.analyzeBtn.disabled = true;
+
+                try {
+                    const text = await this.extractTextFromPDF(file);
+                    
+                    this.currentDocument = {
+                        name: file.name,
+                        size: file.size,
+                        uploadDate: new Date().toISOString(),
+                        content: text
+                    };
+
+                    // Save to database
+                    const docId = this.db.saveDocument(this.currentDocument);
+                    this.currentDocument.id = docId;
+
+                    // Update UI
+                    this.uploadZone.classList.remove('processing');
+                    this.uploadZone.querySelector('.upload-text').textContent = `✅ ${file.name} uploaded successfully`;
+                    this.uploadZone.querySelector('.upload-icon').textContent = '📄';
+                    this.analyzeBtn.disabled = false;
+                    this.progressBar.style.display = 'none';
+
+                    // Show extracted text
+                    this.extractedText.textContent = text.substring(0, 2000) + (text.length > 2000 ? '...' : '');
+                    this.textSection.style.display = 'block';
+
+                } catch (error) {
+                    this.showError('Failed to process PDF: ' + error.message);
+                    this.resetUploadUI();
+                }
+            }
+
+            async extractTextFromPDF(file) {
+                return new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = async (e) => {
+                        try {
+                            const typedArray = new Uint8Array(e.target.result);
+                            const pdf = await pdfjsLib.getDocument(typedArray).promise;
+                            let fullText = '';
+
+                            for (let i = 1; i <= pdf.numPages; i++) {
+                                this.updateProgress((i / pdf.numPages) * 100);
+                                const page = await pdf.getPage(i);
+                                const textContent = await page.getTextContent();
+                                const pageText = textContent.items.map(item => item.str).join(' ');
+                                fullText += pageText + '\n\n';
+                            }
+
+                            resolve(fullText.trim());
+                        } catch (error) {
+                            reject(error);
+                        }
+                    };
+                    reader.onerror = () => reject(new Error('Failed to read file'));
+                    reader.readAsArrayBuffer(file);
+                });
+            }
+
+            updateProgress(percentage) {
+                this.progressFill.style.width = percentage + '%';
+            }
+
+            async analyzeDocument() {
+                if (!this.currentDocument) return;
+
+                this.loadingMessage.textContent = 'Analyzing document with AI...';
+                this.loadingMessage.classList.add('processing');
+                this.analyzeBtn.disabled = true;
+                this.resultsContent.style.display = 'none';
+
+                try {
+                    // Simulate LLM API call for document classification
+                    const classification = await this.classifyDocument(this.currentDocument.content);
+                    
+                    // Analyze missing fields
+                    const fieldAnalysis = await this.analyzeFields(this.currentDocument.content, classification.type);
+                    
+                    // Generate recommendations
+                    const recommendations = this.generateRecommendations(fieldAnalysis, classification.type);
+
+                    // Save analysis to database
+                    const analysis = {
+                        documentId: this.currentDocument.id,
+                        classification,
+                        fieldAnalysis,
+                        recommendations,
+                        analysisDate: new Date().toISOString()
+                    };
+                    
+                    this.db.saveAnalysis(analysis);
+
+                    // Display results
+                    this.displayResults(classification, fieldAnalysis, recommendations);
+
+                } catch (error) {
+                    this.showError('Analysis failed: ' + error.message);
+                } finally {
+                    this.loadingMessage.classList.remove('processing');
+                    this.analyzeBtn.disabled = false;
+                }
+            }
+
+            async classifyDocument(content) {
+                // Mock LLM classification logic
+                await this.simulateAPIDelay(1000);
+                
+                const lowercaseContent = content.toLowerCase();
+                let type = 'report';
+                let confidence = 0.5;
+
+                // Simple keyword-based classification (simulating LLM)
+                const contractKeywords = ['party', 'agreement', 'contract', 'hereby', 'whereas', 'terms and conditions', 'signature'];
+                const invoiceKeywords = ['invoice', 'bill', 'amount due', 'payment terms', 'total', 'tax', 'due date'];
+                
+                const contractScore = contractKeywords.reduce((score, keyword) => {
+                    return score + (lowercaseContent.includes(keyword) ? 1 : 0);
+                }, 0);
+
+                const invoiceScore = invoiceKeywords.reduce((score, keyword) => {
+                    return score + (lowercaseContent.includes(keyword) ? 1 : 0);
+                }, 0);
+
+                if (contractScore > invoiceScore && contractScore > 2) {
+                    type = 'contract';
+                    confidence = Math.min(0.95, 0.6 + (contractScore * 0.1));
+                } else if (invoiceScore > contractScore && invoiceScore > 2) {
+                    type = 'invoice';
+                    confidence = Math.min(0.95, 0.6 + (invoiceScore * 0.1));
+                }
+
+                return {
+                    type,
+                    confidence: Math.round(confidence * 100),
+                    reasoning: `Detected ${contractScore} contract keywords and ${invoiceScore} invoice keywords`
+                };
+            }
+
+            async analyzeFields(content, documentType) {
+                await this.simulateAPIDelay(1500);
+                
+                const requirements = FIELD_REQUIREMENTS[documentType];
+                if (!requirements) return { present: [], missing: [], optional: [] };
+
+                const lowercaseContent = content.toLowerCase();
+                const present = [];
+                const missing = [];
+                const optionalPresent = [];
+                const optionalMissing = [];
+
+                // Field detection patterns (simulating LLM analysis)
+                const fieldPatterns = {
+                    party_1: /party.*?:|first party|party a|client:|customer:/,
+                    party_2: /party.*?:|second party|party b|contractor:|vendor:/,
+                    signature: /signature|signed|sign:|executed/,
+                    date: /date.*?:|dated|day of|mm\/dd\/yyyy|\d{1,2}\/\d{1,2}\/\d{4}/,
+                    payment_terms: /payment.*?terms|due.*?days|net.*?\d+|payment.*?due/,
+                    invoice_number: /invoice.*?number|invoice.*?#|inv.*?#|\#\d+/,
+                    amount: /total.*?amount|\$\d+|amount.*?due|total.*?\$/,
+                    due_date: /due.*?date|payment.*?due|due.*?by/,
+                    tax: /tax|vat|gst|\d+%.*?tax/,
+                    bill_to: /bill.*?to|billed.*?to|customer:|client:/,
+                    bill_from: /bill.*?from|from:|vendor:|supplier:/,
+                    title: /title|subject|re:|regarding/,
+                    author: /author|prepared.*?by|written.*?by/,
+                    summary: /summary|abstract|executive.*?summary|overview/
+                };
+
+                // Check required fields
+                requirements.required.forEach(field => {
+                    const pattern = fieldPatterns[field];
+                    if (pattern && pattern.test(lowercaseContent)) {
+                        present.push(field);
+                    } else {
+                        missing.push(field);
+                    }
+                });
+
+                // Check optional fields
+                requirements.optional.forEach(field => {
+                    const pattern = fieldPatterns[field];
+                    if (pattern && pattern.test(lowercaseContent)) {
+                        optionalPresent.push(field);
+                    } else {
+                        optionalMissing.push(field);
+                    }
+                });
+
+                return {
+                    present,
+                    missing,
+                    optionalPresent,
+                    optionalMissing,
+                    completeness: Math.round((present.length / requirements.required.length) * 100)
+                };
+            }
+
+            generateRecommendations(fieldAnalysis, documentType) {
+                const recommendations = [];
+
+                // Critical missing fields
+                fieldAnalysis.missing.forEach(field => {
+                    const fieldName = field.replace(/_/g, ' ').toUpperCase();
+                    let priority = 'high';
+                    let action = '';
+
+                    switch (field) {
+                        case 'signature':
+                            action = 'Obtain signatures from all parties before finalizing the document';
+                            break;
+                        case 'date':
+                            action = 'Add the execution date or effective date of the document';
+                            break;
+                        case 'amount':
+                            action = 'Specify the total amount due including currency';
+                            break;
+                        case 'due_date':
+                            action = 'Set a clear payment due date';
+                            break;
+                        case 'invoice_number':
+                            action = 'Assign a unique invoice number for tracking';
+                            break;
+                        default:
+                            action = `Add the missing ${fieldName} information`;
+                    }
+
+                    recommendations.push({
+                        field,
+                        priority,
+                        action,
+                        type: 'missing_field'
+                    });
+                });
+
+                // Optional improvements
+                if (fieldAnalysis.completeness < 100) {
+                    recommendations.push({
+                        field: 'general',
+                        priority: 'medium',
+                        action: `Document is ${fieldAnalysis.completeness}% complete. Consider adding missing fields to ensure compliance and clarity.`,
+                        type: 'general_improvement'
+                    });
+                }
+
+                // Document-specific recommendations
+                if (documentType === 'contract' && fieldAnalysis.missing.includes('payment_terms')) {
+                    recommendations.push({
+                        field: 'payment_terms',
+                        priority: 'high',
+                        action: 'Define clear payment terms including amounts, due dates, and accepted payment methods',
+                        type: 'compliance'
+                    });
+                }
+
+                if (documentType === 'invoice' && fieldAnalysis.missing.includes('tax')) {
+                    recommendations.push({
+                        field: 'tax',
+                        priority: 'medium',
+                        action: 'Include applicable tax information for proper accounting and compliance',
+                        type: 'compliance'
+                    });
+                }
+
+                return recommendations;
+            }
+
+            displayResults(classification, fieldAnalysis, recommendations) {
+                // Update document type and confidence
+                this.documentType.textContent = classification.type.toUpperCase();
+                this.confidence.textContent = `Confidence: ${classification.confidence}%`;
+
+                // Display field analysis
+                this.displayFieldAnalysis(fieldAnalysis, classification.type);
+
+                // Display recommendations
+                this.displayRecommendations(recommendations);
+
+                // Show results
+                this.resultsContent.style.display = 'block';
+                this.loadingMessage.style.display = 'none';
+            }
+
+            displayFieldAnalysis(analysis, documentType) {
+                this.fieldsGrid.innerHTML = '';
+                const requirements = FIELD_REQUIREMENTS[documentType];
+
+                // Present fields
+                analysis.present.forEach(field => {
+                    const fieldDiv = this.createFieldElement(field, 'present', 'Present');
+                    this.fieldsGrid.appendChild(fieldDiv);
+                });
+
+                // Missing fields
+                analysis.missing.forEach(field => {
+                    const fieldDiv = this.createFieldElement(field, 'missing', 'Missing (Required)');
+                    this.fieldsGrid.appendChild(fieldDiv);
+                });
+
+                // Optional present fields
+                analysis.optionalPresent?.forEach(field => {
+                    const fieldDiv = this.createFieldElement(field, 'present', 'Present (Optional)');
+                    this.fieldsGrid.appendChild(fieldDiv);
+                });
+            }
+
+            createFieldElement(field, status, statusText) {
+                const div = document.createElement('div');
+                div.className = `field-item ${status}`;
+                
+                const statusIcon = status === 'present' ? '✅' : '❌';
+                const fieldName = field.replace(/_/g, ' ').toUpperCase();
+                
+                div.innerHTML = `
+                    <div class="field-name">${fieldName}</div>
+                    <div class="field-status">
+                        <span class="status-icon">${statusIcon}</span>
+                        ${statusText}
+                    </div>
+                `;
+                
+                return div;
+            }
+
+            displayRecommendations(recommendations) {
+                this.recommendations.innerHTML = '';
+                
+                if (recommendations.length === 0) {
+                    this.recommendations.innerHTML = '<p>✅ No recommendations - document appears complete!</p>';
+                    return;
+                }
+
+                recommendations.forEach(rec => {
+                    const div = document.createElement('div');
+                    div.className = `recommendation-item priority-${rec.priority}`;
+                    
+                    const priorityIcon = rec.priority === 'high' ? '🔴' : rec.priority === 'medium' ? '🟡' : '🟢';
+                    const priorityText = rec.priority.charAt(0).toUpperCase() + rec.priority.slice(1);
+                    
+                    div.innerHTML = `
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                            <span style="font-weight: 600;">${rec.field.replace(/_/g, ' ').toUpperCase()}</span>
+                            <span style="font-size: 0.8rem; color: #666;">${priorityIcon} ${priorityText} Priority</span>
+                        </div>
+                        <div style="color: #555;">${rec.action}</div>
+                    `;
+                    
+                    this.recommendations.appendChild(div);
+                });
+            }
+
+            showError(message) {
+                const errorDiv = document.createElement('div');
+                errorDiv.className = 'error';
+                errorDiv.textContent = message;
+                this.uploadZone.parentNode.insertBefore(errorDiv, this.uploadZone.nextSibling);
+                
+                setTimeout(() => errorDiv.remove(), 5000);
+            }
+
+            resetUploadUI() {
+                this.uploadZone.classList.remove('processing');
+                this.uploadZone.querySelector('.upload-text').textContent = 'Drop PDF here or click to browse';
+                this.uploadZone.querySelector('.upload-icon').textContent = '📎';
+                this.progressBar.style.display = 'none';
+                this.analyzeBtn.disabled = true;
+            }
+
+            simulateAPIDelay(ms) {
+                return new Promise(resolve => setTimeout(resolve, ms));
+            }
+        }
+
+        // Initialize the application
+        document.addEventListener('DOMContentLoaded', () => {
+            new DocumentAnalyzer();
+        });
+
+        // Set PDF.js worker
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+</body>
+</html>
